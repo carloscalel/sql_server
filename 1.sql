@@ -1,4 +1,4 @@
-USE [];
+USE [adminDB];
 GO
 
 SET NOCOUNT ON;
@@ -11,12 +11,10 @@ DECLARE @LoteActual     int          = 0;
 DECLARE @Rows           int          = 1;
 DECLARE @TotalEliminado bigint       = 0;
 
--- 1. Conteo previo (solo lectura)
+-- 1. Conteo previo (solo lectura; estado evaluado en monitor.Procesamiento)
 SELECT COUNT(*) AS CandidatasNotificaciones
 FROM dbo.Notificaciones AS n
 WHERE n.FechaCreacion < @Corte3d
-  AND UPPER(LTRIM(RTRIM(ISNULL(n.Estado, N'')))) NOT IN (N'PENDIENTE', N'PROCESANDO')
-  AND UPPER(LTRIM(RTRIM(ISNULL(n.Estado, N'')))) NOT LIKE N'%ERROR%'
   AND NOT EXISTS (
       SELECT 1
       FROM monitor.Procesamiento AS p
@@ -28,15 +26,13 @@ WHERE n.FechaCreacion < @Corte3d
         )
   );
 
--- 2. Drenaje por lotes (solo dbo.Notificaciones)
+-- 2. Drenaje por lotes (solo dbo.Notificaciones, sin bitácora)
 WHILE @Rows > 0 AND @LoteActual < @MaxLotes
 BEGIN
     DELETE TOP (@BatchSize)
     FROM n
     FROM dbo.Notificaciones AS n
     WHERE n.FechaCreacion < @Corte3d
-      AND UPPER(LTRIM(RTRIM(ISNULL(n.Estado, N'')))) NOT IN (N'PENDIENTE', N'PROCESANDO')
-      AND UPPER(LTRIM(RTRIM(ISNULL(n.Estado, N'')))) NOT LIKE N'%ERROR%'
       AND NOT EXISTS (
           SELECT 1
           FROM monitor.Procesamiento AS p
