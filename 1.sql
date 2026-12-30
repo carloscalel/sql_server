@@ -1,59 +1,34 @@
-USE [adminDB];
+USE [];
 GO
 
-SET NOCOUNT ON;
+-- 1. Verificar CALEL y su entorno en monitor.Instancia
+SELECT *
+FROM monitor.Instancia
+WHERE UPPER(LTRIM(RTRIM(Servidor))) = N'CALEL';
 
-DECLARE @AhoraUtc       datetime2(7) = SYSUTCDATETIME();
-DECLARE @Corte3d        datetime2(7) = DATEADD(DAY, -3, @AhoraUtc);
-DECLARE @BatchSize      int          = 2000;
-DECLARE @MaxLotes       int          = 250;
-DECLARE @LoteActual     int          = 0;
-DECLARE @Rows           int          = 1;
-DECLARE @TotalEliminado bigint       = 0;
+-- 2. Verificar si CALEL tiene clúster/nodo en monitor.NodoInstancia
+SELECT TOP (5)
+    ni.InstanciaId,
+    c.NombreCluster,
+    n.NombreNodo,
+    ni.ObservadoEnLocal
+FROM monitor.NodoInstancia ni
+LEFT JOIN monitor.Cluster c ON c.ClusterId = ni.ClusterId
+LEFT JOIN monitor.Nodo n    ON n.NodoId = ni.NodoId
+WHERE ni.InstanciaId = (
+    SELECT TOP (1) InstanciaId
+    FROM monitor.Instancia
+    WHERE UPPER(LTRIM(RTRIM(Servidor))) = N'CALEL'
+)
+ORDER BY ni.ObservadoEn DESC;
 
--- 1. Conteo previo (solo lectura; estado evaluado en monitor.Procesamiento)
-SELECT COUNT(*) AS CandidatasNotificaciones
-FROM dbo.Notificaciones AS n
-WHERE n.FechaCreacion < @Corte3d
-  AND NOT EXISTS (
-      SELECT 1
-      FROM monitor.Procesamiento AS p
-      WHERE p.NotificacionId = n.Id
-        AND (
-            p.Estado = N'Error'
-            OR p.MotivoError IS NOT NULL
-            OR (p.Estado = N'Procesando' AND p.ClaimExpiresAt > @AhoraUtc)
-        )
-  );
 
--- 2. Drenaje por lotes (solo dbo.Notificaciones, sin bitácora)
-WHILE @Rows > 0 AND @LoteActual < @MaxLotes
-BEGIN
-    DELETE TOP (@BatchSize)
-    FROM n
-    FROM dbo.Notificaciones AS n
-    WHERE n.FechaCreacion < @Corte3d
-      AND NOT EXISTS (
-          SELECT 1
-          FROM monitor.Procesamiento AS p
-          WHERE p.NotificacionId = n.Id
-            AND (
-                p.Estado = N'Error'
-                OR p.MotivoError IS NOT NULL
-                OR (p.Estado = N'Procesando' AND p.ClaimExpiresAt > @AhoraUtc)
-            )
-      );
 
-    SET @Rows = @@ROWCOUNT;
-    SET @TotalEliminado += @Rows;
-    SET @LoteActual += 1;
+USE [];
+GO
 
-    IF @Rows > 0
-        WAITFOR DELAY '00:00:00.250';
-END;
-
-SELECT
-    @LoteActual     AS LotesEjecutados,
-    @TotalEliminado AS NotificacionesEliminadas,
-    CASE WHEN @Rows > 0 THEN 1 ELSE 0 END AS QuedanPendientesEnVentana;
+UPDATE monitor.Instancia
+SET Entorno = N'Pruebas'
+WHERE InstanciaId = 1
+  AND Servidor = N'CALEL';
 GO
